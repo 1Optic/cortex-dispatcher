@@ -263,107 +263,119 @@ fn start_inotify_event_thread(
             };
 
             for event in events {
-                let name = match event.name {
-                    Some(name) => name,
-                    None => {
-                        // No name in event
-                        continue;
-                    }
-                };
-
-                let to_str_result = name.to_str();
-
-                let file_name = match to_str_result {
-                    Some(name_str) => name_str,
-                    None => {
-                        debug!("Could not decode string from inotify event name");
-                        continue;
-                    }
-                };
-
-                let get_result = watch_mapping.get(&event.wd);
-
-                match get_result {
-                    Some(event_context) => {
-                        let source_path = event_context.directory.join(file_name);
-                        let source_path_str = source_path.to_string_lossy();
-
-                        if source_path.is_dir() {
-                            if event_context.recursive {
-                                let register_mask = event_context.watch_mask | WatchMask::CREATE;
-                                let watch_result =
-                                    inotify.watches().add(&source_path, register_mask);
-
-                                let wd = match watch_result {
-                                    Ok(w) => w,
-                                    Err(e) => {
-                                        error!(
-                                            "Could not add inotify watch for new directory '{}': {}",
-                                            source_path_str, e
-                                        );
-                                        continue;
-                                    }
-                                };
-
-                                let sub_event_context = InotifyEventContext {
-                                    recursive: event_context.recursive,
-                                    watch_mask: event_context.watch_mask,
-                                    source_name: event_context.source_name.clone(),
-                                    directory: source_path.clone(),
-                                    prefix: event_context.prefix.clone(),
-                                    filter: event_context.filter.clone(),
-                                };
-
-                                watch_mapping.insert(wd, sub_event_context);
-
-                                info!("Registered extra watch on {}", source_path_str);
-                            }
-                        } else {
-                            let file_matches = match &event_context.filter {
-                                Some(f) => match f.file_matches(&source_path) {
-                                    Ok(file_matches) => file_matches,
-                                    Err(e) => {
-                                        error!(
-                                            "Error checking file filter for '{}': {}",
-                                            source_path_str, e
-                                        );
-                                        false
-                                    }
-                                },
-                                None => true,
-                            };
-
-                            if file_matches
-                                && event_type_matches(event_context.watch_mask, event.mask)
-                            {
-                                debug!("Event for {} matches filter", source_path_str);
-
-                                let file_event = LocalFileEvent {
-                                    source_name: event_context.source_name.clone(),
-                                    path: source_path,
-                                    prefix: event_context.prefix.clone(),
-                                };
-
-                                let send_result = local_intake_sender.send(file_event);
-
-                                match send_result {
-                                    Ok(_) => (),
-                                    Err(e) => {
-                                        error!("Could not send file event: {}", e)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    None => {
-                        error!("Could not find matching event context for {}", file_name);
-                    }
-                }
+                handle_inotify_event(
+                    &mut inotify,
+                    &mut watch_mapping,
+                    &local_intake_sender,
+                    event,
+                );
             }
         }
 
         debug!("Inotify thread ended")
     })
+}
+
+#[cfg(target_os = "linux")]
+fn handle_inotify_event(
+    inotify: &mut Inotify,
+    watch_mapping: &mut HashMap<inotify::WatchDescriptor, InotifyEventContext>,
+    local_intake_sender: &Sender<LocalFileEvent>,
+    event: inotify::Event<&std::ffi::OsStr>,
+) {
+    let Some(name) = event.name else {
+        return;
+    };
+    let Some(file_name) = name.to_str() else {
+        debug!("Could not decode string from inotify event name");
+        return;
+    };
+    let Some(event_context) = watch_mapping.get(&event.wd).cloned() else {
+        error!("Could not find matching event context for {}", file_name);
+        return;
+    };
+
+    let source_path = event_context.directory.join(file_name);
+    if source_path.is_dir() {
+        register_inotify_subdirectory(inotify, watch_mapping, &event_context, &source_path);
+    } else {
+        dispatch_inotify_file_event(&event_context, source_path, event.mask, local_intake_sender);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn register_inotify_subdirectory(
+    inotify: &mut Inotify,
+    watch_mapping: &mut HashMap<inotify::WatchDescriptor, InotifyEventContext>,
+    event_context: &InotifyEventContext,
+    source_path: &Path,
+) {
+    if !event_context.recursive {
+        return;
+    }
+
+    let source_path_str = source_path.to_string_lossy();
+    let register_mask = event_context.watch_mask | WatchMask::CREATE;
+    let wd = match inotify.watches().add(source_path, register_mask) {
+        Ok(wd) => wd,
+        Err(e) => {
+            error!(
+                "Could not add inotify watch for new directory '{}': {}",
+                source_path_str, e
+            );
+            return;
+        }
+    };
+
+    let sub_event_context = InotifyEventContext {
+        recursive: event_context.recursive,
+        watch_mask: event_context.watch_mask,
+        source_name: event_context.source_name.clone(),
+        directory: source_path.to_path_buf(),
+        prefix: event_context.prefix.clone(),
+        filter: event_context.filter.clone(),
+    };
+
+    watch_mapping.insert(wd, sub_event_context);
+    info!("Registered extra watch on {}", source_path_str);
+}
+
+#[cfg(target_os = "linux")]
+fn dispatch_inotify_file_event(
+    event_context: &InotifyEventContext,
+    source_path: PathBuf,
+    event_mask: EventMask,
+    local_intake_sender: &Sender<LocalFileEvent>,
+) {
+    let source_path_str = source_path.to_string_lossy();
+    let file_matches = match &event_context.filter {
+        Some(filter) => match filter.file_matches(&source_path) {
+            Ok(file_matches) => file_matches,
+            Err(e) => {
+                error!(
+                    "Error checking file filter for '{}': {}",
+                    source_path_str, e
+                );
+                false
+            }
+        },
+        None => true,
+    };
+
+    if !file_matches || !event_type_matches(event_context.watch_mask, event_mask) {
+        return;
+    }
+
+    debug!("Event for {} matches filter", source_path_str);
+    let file_event = LocalFileEvent {
+        source_name: event_context.source_name.clone(),
+        path: source_path,
+        prefix: event_context.prefix.clone(),
+    };
+
+    if let Err(e) = local_intake_sender.send(file_event) {
+        error!("Could not send file event: {}", e);
+    }
 }
 
 /// Start the local file intake thread

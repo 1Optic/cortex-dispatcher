@@ -86,104 +86,6 @@ impl Filter {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::io::{Cursor, Write};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use flate2::Compression;
-    use flate2::write::GzEncoder;
-    use regex::Regex;
-
-    use super::{Filter, GzipContentRegexFilter, RegexFilter, match_gzip_content};
-
-    static NEXT_TEMP_FILE: AtomicUsize = AtomicUsize::new(0);
-
-    fn gzip(contents: &str) -> Vec<u8> {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(contents.as_bytes()).unwrap();
-        encoder.finish().unwrap()
-    }
-
-    #[test]
-    fn gzip_content_filter_matches_within_first_ten_lines() {
-        let contents = (1..=10)
-            .map(|line| {
-                if line == 10 {
-                    "MATCH\n".to_string()
-                } else {
-                    format!("line {line}\n")
-                }
-            })
-            .collect::<String>();
-        let regex = Regex::new("MATCH").unwrap();
-
-        assert!(match_gzip_content(Cursor::new(gzip(&contents)), &regex).unwrap());
-    }
-
-    #[test]
-    fn gzip_content_filter_ignores_lines_after_first_ten() {
-        let contents = format!(
-            "{}\nMATCH\n",
-            (1..=10)
-                .map(|n| format!("line {n}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-        let regex = Regex::new("MATCH").unwrap();
-
-        assert!(!match_gzip_content(Cursor::new(gzip(&contents)), &regex).unwrap());
-    }
-
-    #[test]
-    fn gzip_content_filter_reports_invalid_gzip_data() {
-        let regex = Regex::new("MATCH").unwrap();
-
-        assert!(match_gzip_content(Cursor::new(b"not gzip".to_vec()), &regex).is_err());
-    }
-
-    #[test]
-    fn gzip_content_filter_matches_compressed_files() {
-        let path = std::env::temp_dir().join(format!(
-            "cortex-dispatcher-gzip-filter-{}-{}.gz",
-            std::process::id(),
-            NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::write(&path, gzip("TYPE=red\n")).unwrap();
-        let filter = Filter::GzipContentRegex(GzipContentRegexFilter {
-            pattern: Regex::new("^TYPE=red$").unwrap(),
-        });
-
-        let result = filter.file_matches(&path);
-        fs::remove_file(path).unwrap();
-
-        assert!(result.unwrap());
-    }
-
-    #[test]
-    fn gzip_content_filter_deserializes_from_yaml() {
-        let filter: Filter =
-            serde_yaml_ng::from_str("!GzipContentRegex\npattern: '^TYPE=red$'\n").unwrap();
-        let gzip_filter = match filter {
-            Filter::GzipContentRegex(filter) => filter,
-            _ => panic!("expected gzip content filter"),
-        };
-
-        assert!(match_gzip_content(Cursor::new(gzip("TYPE=red\n")), &gzip_filter.pattern).unwrap());
-    }
-
-    #[test]
-    fn filename_filter_still_matches_file_names() {
-        let filter = Filter::Regex(RegexFilter {
-            pattern: Regex::new(r"\.xml$").unwrap(),
-        });
-
-        assert!(filter.file_matches("sample.xml").unwrap());
-        assert!(!filter.file_matches("sample.txt").unwrap());
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Connection {
     pub source: String,
@@ -557,5 +459,103 @@ impl Default for Settings {
             },
             scan_interval: 60_000,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::{Cursor, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    use regex::Regex;
+
+    use super::{Filter, GzipContentRegexFilter, RegexFilter, match_gzip_content};
+
+    static NEXT_TEMP_FILE: AtomicUsize = AtomicUsize::new(0);
+
+    fn gzip(contents: &str) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(contents.as_bytes()).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn gzip_content_filter_matches_within_first_ten_lines() {
+        let contents = (1..=10)
+            .map(|line| {
+                if line == 10 {
+                    "MATCH\n".to_string()
+                } else {
+                    format!("line {line}\n")
+                }
+            })
+            .collect::<String>();
+        let regex = Regex::new("MATCH").unwrap();
+
+        assert!(match_gzip_content(Cursor::new(gzip(&contents)), &regex).unwrap());
+    }
+
+    #[test]
+    fn gzip_content_filter_ignores_lines_after_first_ten() {
+        let contents = format!(
+            "{}\nMATCH\n",
+            (1..=10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let regex = Regex::new("MATCH").unwrap();
+
+        assert!(!match_gzip_content(Cursor::new(gzip(&contents)), &regex).unwrap());
+    }
+
+    #[test]
+    fn gzip_content_filter_reports_invalid_gzip_data() {
+        let regex = Regex::new("MATCH").unwrap();
+
+        assert!(match_gzip_content(Cursor::new(b"not gzip".to_vec()), &regex).is_err());
+    }
+
+    #[test]
+    fn gzip_content_filter_matches_compressed_files() {
+        let path = std::env::temp_dir().join(format!(
+            "cortex-dispatcher-gzip-filter-{}-{}.gz",
+            std::process::id(),
+            NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, gzip("TYPE=red\n")).unwrap();
+        let filter = Filter::GzipContentRegex(GzipContentRegexFilter {
+            pattern: Regex::new("^TYPE=red$").unwrap(),
+        });
+
+        let result = filter.file_matches(&path);
+        fs::remove_file(path).unwrap();
+
+        assert!(result.unwrap());
+    }
+
+    #[test]
+    fn gzip_content_filter_deserializes_from_yaml() {
+        let filter: Filter =
+            serde_yaml_ng::from_str("!GzipContentRegex\npattern: '^TYPE=red$'\n").unwrap();
+        let gzip_filter = match filter {
+            Filter::GzipContentRegex(filter) => filter,
+            _ => panic!("expected gzip content filter"),
+        };
+
+        assert!(match_gzip_content(Cursor::new(gzip("TYPE=red\n")), &gzip_filter.pattern).unwrap());
+    }
+
+    #[test]
+    fn filename_filter_still_matches_file_names() {
+        let filter = Filter::Regex(RegexFilter {
+            pattern: Regex::new(r"\.xml$").unwrap(),
+        });
+
+        assert!(filter.file_matches("sample.xml").unwrap());
+        assert!(!filter.file_matches("sample.txt").unwrap());
     }
 }
