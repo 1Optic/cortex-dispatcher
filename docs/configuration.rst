@@ -51,6 +51,24 @@ filters to match extracted files rather than the ``.tar.gz`` archives. For
 contents are hashed. Set ``tar_extractors_enabled`` to ``false`` to disable
 extraction while leaving the directory configuration in place.
 
+Connections can also route gzip-compressed text files based on their
+decompressed contents. The ``GzipContentRegex`` filter checks the first ten
+lines and sends matching files through the configured target and its existing
+notification handling:
+
+.. code-block:: yaml
+
+    connections:
+      - source: mixed-directory
+        target: red
+        filter: !GzipContentRegex
+          pattern: '^TYPE=red$'
+
+The filter expects a gzip-compressed file. Files that cannot be opened,
+decompressed, or read as text are logged and are not dispatched by that
+connection. Existing ``Regex`` connection filters continue to match file
+names.
+
 
 cortex-sftp-scanner
 -------------------

@@ -103,7 +103,17 @@ pub fn start_directory_sweep(
 
                 let mut handle_file = |path: &Path| {
                     let file_matches = match &directory_source.filter {
-                        Some(f) => f.file_matches(path),
+                        Some(f) => match f.file_matches(path) {
+                            Ok(file_matches) => file_matches,
+                            Err(e) => {
+                                error!(
+                                    "Error checking file filter for '{}': {}",
+                                    path.to_string_lossy(),
+                                    e
+                                );
+                                false
+                            }
+                        },
                         None => true,
                     };
 
@@ -310,7 +320,16 @@ fn start_inotify_event_thread(
                             }
                         } else {
                             let file_matches = match &event_context.filter {
-                                Some(f) => f.file_matches(&source_path),
+                                Some(f) => match f.file_matches(&source_path) {
+                                    Ok(file_matches) => file_matches,
+                                    Err(e) => {
+                                        error!(
+                                            "Error checking file filter for '{}': {}",
+                                            source_path_str, e
+                                        );
+                                        false
+                                    }
+                                },
                                 None => true,
                             };
 

@@ -3,7 +3,6 @@ use rustls::client::danger::HandshakeSignatureValid;
 use std::collections::HashMap;
 use std::fs;
 use std::iter::Iterator;
-use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -583,27 +582,32 @@ async fn dispatch_stream(mut source: Source, connections: Vec<Connection>) -> Re
             file_event.path.to_string_lossy()
         );
 
-        connections
-            .deref()
-            .iter()
-            .filter(|c| match &c.filter {
-                Some(f) => f.file_matches(&file_event.path),
-                None => true,
-            })
-            .for_each(|c| {
-                info!("Sending FileEvent to target {}", c.target.name);
-
-                let send_result = c.target.sender.send(file_event.clone());
-
-                match send_result {
-                    Ok(_) => (),
+        for connection in &connections {
+            let file_matches = match &connection.filter {
+                Some(filter) => match filter.file_matches(&file_event.path) {
+                    Ok(file_matches) => file_matches,
                     Err(e) => {
-                        // Could not send file event to target
-                        // TODO: Implement retry mechanism
-                        error!("Could not send event to target handler: {}", e);
+                        error!(
+                            "Error checking file filter for '{}': {}",
+                            file_event.path.to_string_lossy(),
+                            e
+                        );
+                        false
                     }
+                },
+                None => true,
+            };
+
+            if file_matches {
+                info!("Sending FileEvent to target {}", connection.target.name);
+
+                if let Err(e) = connection.target.sender.send(file_event.clone()) {
+                    // Could not send file event to target
+                    // TODO: Implement retry mechanism
+                    error!("Could not send event to target handler: {}", e);
                 }
-            });
+            }
+        }
     }
 
     debug!("End of dispatch stream '{}'", source.name);
