@@ -1,4 +1,4 @@
-FROM harbor.hendrikx-itc.nl/1optic/rust-ci:1.100.2@sha256:26c741db032ebd51e45e1408d943c34342e7876d3a20aa4a5f82cfd48ae30327 AS build
+FROM harbor.hendrikx-itc.nl/1optic/rust-ci:1.100.3@sha256:8c35797555ac5cdd8147746ee6210ee4c92b5f4a3858038788e796905a5c930a AS build
 
 COPY . /src
 WORKDIR /src
