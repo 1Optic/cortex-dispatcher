@@ -262,7 +262,7 @@ pub fn start_dispatch_streams(
 }
 
 pub async fn run(settings: settings::Settings) -> Result<(), anyhow::Error> {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .map_err(|e| anyhow::anyhow!("Could not initialize default TLS provider: {e:?}"))?;
 
@@ -333,7 +333,7 @@ pub async fn run(settings: settings::Settings) -> Result<(), anyhow::Error> {
     config
         .dangerous()
         .set_certificate_verifier(Arc::new(NoCertificateVerification::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         )));
 
     let db_path = &settings.sqlite.path;
