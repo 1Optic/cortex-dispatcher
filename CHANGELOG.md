@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Update Rust dependencies, including rusqlite 0.43.
+- Use rustls's AWS-LC crypto provider to avoid the deprecated ring provider.
+- Update the runtime image to the current Debian stable-slim digest.
 
 ## [2.0.4] - 2026-09-22
 
