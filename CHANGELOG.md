@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update Rust dependencies, including rusqlite 0.43.
+
 ## [2.0.4] - 2026-09-22
 
 ### Changed
