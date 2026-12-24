@@ -13,6 +13,6 @@ doctest = false
 [dependencies]
 tokio = { version = "1.53.1", features = ["full"] }
 rand = "0.10"
-testcontainers = "0.28"
+testcontainers = "0.29"
 url = "2.5"
 thiserror = "2.0"
